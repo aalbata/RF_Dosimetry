@@ -9,7 +9,27 @@
       "absorbed_power_mie_W": 0.12662201026570824,
       "peak_10g_fdtd": 2.469249092984055,
       "peak_10g_mie": 2.417881804498188,
-      "local_sar_rel_rms": 0.10168017905336231
+      "local_sar_rel_rms": 0.10168017905336231,
+      "interface_voxel_fraction": 0.3305276559626538,
+      "interface_error_share": 0.9379400994865905,
+      "local_sar_rel_rms_interface": 0.1712852446129879,
+      "local_sar_rel_rms_interior": 0.030958187008686775,
+      "peak_10g_center_fdtd_mm": [
+        -0.499999999999997,
+        -0.499999999999997,
+        -11.5
+      ],
+      "peak_10g_center_mie_mm": [
+        0.5000000000000004,
+        0.5000000000000004,
+        -11.5
+      ],
+      "peak_10g_center_distance_mm": 4.906538933386797e-15,
+      "peak_voxel_distance_mm": 2.2360679774997885,
+      "peak_dT_fdtd_K": 0.6032814134510103,
+      "peak_dT_mie_K": 0.5959945145671303,
+      "peak_dT_voxel_distance_mm": 3.469446951953614e-15,
+      "dT_rel_rms": 0.009139068890819778
     },
     "2.45 GHz": {
       "spacing_mm": 1.0,
@@ -20,7 +40,27 @@
       "absorbed_power_mie_W": 0.25760401519849474,
       "peak_10g_fdtd": 3.94426698320461,
       "peak_10g_mie": 3.9351095063506683,
-      "local_sar_rel_rms": 0.2567154965865814
+      "local_sar_rel_rms": 0.2567154965865814,
+      "interface_voxel_fraction": 0.3305276559626538,
+      "interface_error_share": 0.9790628813740183,
+      "local_sar_rel_rms_interface": 0.4418282457965358,
+      "local_sar_rel_rms_interior": 0.04539878414989657,
+      "peak_10g_center_fdtd_mm": [
+        0.5000000000000004,
+        -0.499999999999997,
+        5.500000000000005
+      ],
+      "peak_10g_center_mie_mm": [
+        -0.499999999999997,
+        -0.499999999999997,
+        5.500000000000005
+      ],
+      "peak_10g_center_distance_mm": 3.469446951953614e-15,
+      "peak_voxel_distance_mm": 3.6055512754639905,
+      "peak_dT_fdtd_K": 1.0276614607922379,
+      "peak_dT_mie_K": 1.0251410884870176,
+      "peak_dT_voxel_distance_mm": 1.4142135623730963,
+      "dT_rel_rms": 0.02768015233639061
     },
     "5.8 GHz": {
       "spacing_mm": 0.5,
@@ -31,7 +71,27 @@
       "absorbed_power_mie_W": 0.0740487454370253,
       "peak_10g_fdtd": 0.9146873117608175,
       "peak_10g_mie": 0.9052782048420612,
-      "local_sar_rel_rms": 0.2665892717139585
+      "local_sar_rel_rms": 0.2665892717139585,
+      "interface_voxel_fraction": 0.17378005657708628,
+      "interface_error_share": 0.9774809807746117,
+      "local_sar_rel_rms_interface": 0.6322616771924029,
+      "local_sar_rel_rms_interior": 0.044011844224969135,
+      "peak_10g_center_fdtd_mm": [
+        -8.749999999999998,
+        0.2500000000000002,
+        -18.25
+      ],
+      "peak_10g_center_mie_mm": [
+        -8.749999999999998,
+        0.7500000000000007,
+        -18.25
+      ],
+      "peak_10g_center_distance_mm": 0.5000000000000004,
+      "peak_voxel_distance_mm": 2.9999999999999956,
+      "peak_dT_fdtd_K": 0.31081466976275596,
+      "peak_dT_mie_K": 0.3089353873729468,
+      "peak_dT_voxel_distance_mm": 4.906538933386797e-15,
+      "dT_rel_rms": 0.004837425784104968
     }
   },
   "absorbing_layer_distance": {
