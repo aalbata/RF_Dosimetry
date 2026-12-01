@@ -52,17 +52,17 @@ python reproduce.py --samples my_sar.csv --anchor 50 --limit 2 --levels 40,10 --
 
 | Path | Content |
 | --- | --- |
-| `results/results/<model>/thresholds.csv` | Endpoint bounds, thresholds with 95% bootstrap intervals, nominal-property threshold, critical Wasserstein radii and sampling distance for each geometry and frequency |
+| `results/results/<model>/thresholds.csv` | Endpoint bounds, thresholds with 95% bootstrap intervals, nominal-property threshold, critical Wasserstein radii and sampling distance (mean and 95th percentile of the bootstrap W1 distances) for each geometry and frequency |
 | `results/results/<model>/coverage.csv` | Mean, median and standard error of the held-out exceedance of Gaussian plug-in and conformal quantiles over 200 random splits |
 | `results/results/<model>/calibration_size.csv` | Mean threshold and mean held-out exceedance of the empirical quantile, conformal quantile and tolerance limit versus calibration size (25 to 1600 draws, 120 subsets each); tolerance entries are nan where the limit does not exist |
-| `results/results/<model>/shift_test.csv` | Distribution-shift experiment, including the share of the worst-case CVaR increase |
+| `results/results/<model>/shift_test.csv` | Distribution-shift experiment, including the exact W1 distance to the case sample and the share of the worst-case CVaR increase |
 | `results/results/<model>/input_variants.csv` | Thresholds of the four input-model variants, their change relative to the main analysis, the exceedance of the main conformal threshold and the Wasserstein distance to the main sample |
 | `results/results/<model>/wasserstein_check.json` | Closed-form worst-case CVaR compared with the explicit transport construction for the 0.9 GHz slab sample |
 | `results/results/<model>/temperature_thresholds.csv` | Temperature bounds, thresholds with bootstrap intervals, SAR-temperature rank correlation and rank correlations of the sampled thermal inputs, at 0.9, 2.45 and 5.8 GHz |
 | `results/results/grid_averaging.csv` | Nominal sphere peak 10 g SAR on nine grids for the averaging rule of the article and its variants |
 | `results/results/grid_subset.csv` | Draw-by-draw effect of the 1 mm grid on the first 150 reference-model sphere draws |
 | `results/results/geometry.csv`, `perfusion.csv`, `transient.csv` | Geometry variations, perfusion settings and step response at nominal properties |
-| `results/results/fdtd_check.json`, `verification.json` | FDTD check, solver verification quantities and run configuration |
+| `results/results/fdtd_check.json`, `verification.json` | FDTD check (absorbed power, peak 10 g SAR, local SAR agreement over interface and interior voxels, positions of the peak cubes and hottest voxels, and the temperature rise computed from each SAR), solver verification quantities and run configuration |
 | `results/results/model_distance.csv` | Wasserstein distance between the endpoint samples of the two uncertainty models |
 | `results/tables/` | Article tables as displayed (rounded), one CSV file per table |
 | `results/figures/` | Article figures as 300 dpi TIFF files and vector PDF files |

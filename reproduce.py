@@ -607,6 +607,30 @@ def sphere_peak_10g(edge, spacing, rho, sar, target_mass_kg=TARGET_MASS_KG, batc
     return float(best)
 
 
+def sphere_peak_10g_center(edge, spacing, rho, sar, target_mass_kg=TARGET_MASS_KG, batch=20000):
+    """Peak 10 g spatial-average SAR of sphere_peak_10g and the center (m) of the
+    cube that attains it."""
+    integ = _VoxelIntegrals(edge, spacing, rho, sar)
+    body = np.argwhere(rho > 0)
+    axes = [edge + (np.arange(n) + 0.5) * spacing for n in rho.shape]
+    centers = np.column_stack((axes[0][body[:, 0]], axes[1][body[:, 1]], axes[2][body[:, 2]]))
+    best, where = -np.inf, None
+    for s in range(0, len(centers), batch):
+        c = centers[s:s + batch]
+        side, mass, power, vol, lo, hi = integ.solve_side(c, target_mass_kg, 0)
+        background = 1.0 - vol / side ** 3
+        valid = np.isfinite(side) & (background < 0.10 + 1e-10) & integ.faces_touch(lo, hi)
+        if np.any(valid):
+            avg = np.full(len(c), -np.inf)
+            avg[valid] = power[valid] / mass[valid]
+            i = int(np.argmax(avg))
+            if avg[i] > best:
+                best, where = float(avg[i]), c[i].copy()
+    if where is None:
+        raise RuntimeError("no admissible sphere averaging cube")
+    return best, where
+
+
 # ----------------------------------------------------------------------------
 # Section 6. Steady-state Pennes bioheat (planar and radial)
 # ----------------------------------------------------------------------------
@@ -714,6 +738,23 @@ def solve_voxel_pennes_delta(spacing, rho, sar, k_vox, wb_vox):
     h = float(spacing)
     rhs = (rho * sar).ravel()[ids] * h ** 3
     dT = spsolve(m, rhs)
+    out = np.zeros(rho.shape)
+    out.ravel()[ids] = dT
+    return out
+
+
+def solve_voxel_pennes_delta_iterative(spacing, rho, sar, k_vox, wb_vox, rtol=1e-10):
+    """The system of solve_voxel_pennes_delta solved by Jacobi-preconditioned
+    conjugate gradients, for grids too fine for a direct factorization."""
+    from scipy.sparse.linalg import LinearOperator, cg
+    m, ids = _voxel_pennes_system(spacing, rho, k_vox, wb_vox)
+    h = float(spacing)
+    rhs = (rho * sar).ravel()[ids] * h ** 3
+    inv_d = 1.0 / m.diagonal()
+    pre = LinearOperator(m.shape, matvec=lambda x: inv_d * x)
+    dT, info = cg(m.tocsr(), rhs, rtol=rtol, atol=0.0, maxiter=100000, M=pre)
+    if info != 0:
+        raise RuntimeError("conjugate-gradient solve did not converge")
     out = np.zeros(rho.shape)
     out.ravel()[ids] = dT
     return out
@@ -1160,8 +1201,9 @@ def tolerance_var(y, alpha=ALPHA, delta=DELTA):
     tolerance limit is the j-th largest with the largest j for which
         F(j-1; n, alpha) <= delta,
     i.e. the smallest order statistic that lies above the (1-alpha) quantile
-    with confidence at least 1-delta. This limit is at or above the empirical
-    (1-alpha) quantile, so its incident power density threshold is lower.
+    with confidence at least 1-delta. At alpha = delta = 0.05 this limit is at
+    or above the empirical (1-alpha) quantile for every n from 59 to 10000, so
+    its incident power density threshold is not higher.
     """
     from scipy.stats import binom
     y = np.sort(np.asarray(y, dtype=float))
@@ -1301,19 +1343,13 @@ def calibration_size_experiment(y, alpha=ALPHA, delta=DELTA,
     return out
 
 
-def _w1_empirical(u, v, grid=2000):
-    """W1 distance between two empirical distributions via quantile integral."""
-    g = (np.arange(1, grid) / grid)
-    return float(np.mean(np.abs(np.quantile(u, g) - np.quantile(v, g))))
-
-
 def shift_experiment(y, alpha=ALPHA, n_shift=4000, seed=SEED):
     """Behavior of the bounds when the sampling distribution moves.
 
     The case sample fixes a conformal threshold and an empirical CVaR. For each
     transformation, a separate set of n_shift endpoints is resampled with
     replacement from the case sample and transformed. The output records the
-    approximate W1 distance to the case sample, the exceedance of the conformal
+    W1 distance to the case sample, the exceedance of the conformal
     threshold (whose exchangeability premise no longer holds), the CVaR of the
     transformed set, and the CVaR increase as a percentage of the worst-case
     increase W1/alpha of the Wasserstein bound.
@@ -1331,7 +1367,7 @@ def shift_experiment(y, alpha=ALPHA, n_shift=4000, seed=SEED):
     out = []
     for name, fn in shifts:
         z = fn(rng.choice(y, n_shift, replace=True))
-        w1 = _w1_empirical(z, y)
+        w1 = w1_distance(z, y)
         out.append({
             "shift": name,
             "w1": w1,
@@ -1959,14 +1995,70 @@ def fdtd_sphere(frequency_hz, spacing_m, margin_m=FDTD_MARGIN_M, pml_cells=FDTD_
     _qext, qabs = sphere_qabs(layers, frequency_hz)
     power_mie = qabs * np.pi * radius ** 2 * ANCHOR_S0_W_PER_M2
     tissue = rho > 0
-    return {
+    peak_f, center_f = sphere_peak_10g_center(edge, sp, rho, sar_fdtd)
+    peak_m, center_m = sphere_peak_10g_center(edge, sp, rho, sar_mie)
+    out = {
         "spacing_mm": h * 1e3, "cells_per_axis": nc, "steps_per_period": per,
         "periods": ramp_periods + settle_periods + dft_periods,
         "absorbed_power_fdtd_W": power, "absorbed_power_mie_W": float(power_mie),
-        "peak_10g_fdtd": sphere_peak_10g(edge, sp, rho, sar_fdtd),
-        "peak_10g_mie": sphere_peak_10g(edge, sp, rho, sar_mie),
+        "peak_10g_fdtd": peak_f,
+        "peak_10g_mie": peak_m,
         "local_sar_rel_rms": float(np.sqrt(np.mean((sar_fdtd[tissue] - sar_mie[tissue]) ** 2))
                                    / np.sqrt(np.mean(sar_mie[tissue] ** 2))),
+    }
+    out.update(fdtd_local_agreement(edge, sp, rho, sar_fdtd, sar_mie, layers, nom,
+                                    center_f, center_m))
+    return out
+
+
+def fdtd_local_agreement(edge, spacing, rho, sar_fdtd, sar_mie, layers, mats, c_f, c_m):
+    """Where the local SAR of the FDTD and Mie solutions differs, how far apart
+    their peak 10 g cubes (centers c_f, c_m) and peak voxels lie, and the
+    steady-state temperature rise each SAR produces on the same grid with
+    nominal thermal properties. Interface voxels are tissue voxels with a face
+    neighbor of another tissue or of air. The configuration is symmetric about
+    the planes x = 0 and y = 0, so positions are compared after taking the
+    absolute values of x and y."""
+    tissue = rho > 0
+    pad = np.pad(rho, 1)
+    interface = np.zeros(rho.shape, dtype=bool)
+    for axis in range(3):
+        for step in (-1, 1):
+            idx = [slice(1, -1)] * 3
+            idx[axis] = slice(1 + step, pad.shape[axis] - 1 + step)
+            interface |= pad[tuple(idx)] != rho
+    interface &= tissue
+    interior = tissue & ~interface
+    diff2 = (sar_fdtd - sar_mie) ** 2
+    rms_mie = float(np.sqrt(np.mean(sar_mie[tissue] ** 2)))
+    centers = _voxel_centers(edge, spacing, rho.shape)
+
+    def fold(xyz):
+        return np.array([abs(xyz[0]), abs(xyz[1]), xyz[2]])
+
+    def peak_voxel(field):
+        flat = np.where(tissue, field, -np.inf).ravel()
+        return fold(centers[int(np.argmax(flat))])
+
+    k_vox, wb_vox = _sphere_voxel_thermal_fields(layers, mats, edge, spacing, rho.shape)
+    k_vox = np.where(tissue, k_vox, 0.0)
+    wb_vox = np.where(tissue, wb_vox, 0.0)
+    dt_f = solve_voxel_pennes_delta_iterative(spacing, rho, sar_fdtd, k_vox, wb_vox)
+    dt_m = solve_voxel_pennes_delta_iterative(spacing, rho, sar_mie, k_vox, wb_vox)
+    return {
+        "interface_voxel_fraction": float(interface.sum() / tissue.sum()),
+        "interface_error_share": float(diff2[interface].sum() / diff2[tissue].sum()),
+        "local_sar_rel_rms_interface": float(np.sqrt(np.mean(diff2[interface])) / rms_mie),
+        "local_sar_rel_rms_interior": float(np.sqrt(np.mean(diff2[interior])) / rms_mie),
+        "peak_10g_center_fdtd_mm": (1e3 * c_f).tolist(),
+        "peak_10g_center_mie_mm": (1e3 * c_m).tolist(),
+        "peak_10g_center_distance_mm": float(1e3 * np.linalg.norm(fold(c_f) - fold(c_m))),
+        "peak_voxel_distance_mm": float(1e3 * np.linalg.norm(peak_voxel(sar_fdtd) - peak_voxel(sar_mie))),
+        "peak_dT_fdtd_K": float(dt_f[tissue].max()),
+        "peak_dT_mie_K": float(dt_m[tissue].max()),
+        "peak_dT_voxel_distance_mm": float(1e3 * np.linalg.norm(peak_voxel(dt_f) - peak_voxel(dt_m))),
+        "dT_rel_rms": float(np.sqrt(np.mean((dt_f[tissue] - dt_m[tissue]) ** 2))
+                            / np.sqrt(np.mean(dt_m[tissue] ** 2))),
     }
 
 
@@ -2016,10 +2108,10 @@ def bootstrap_thresholds(y, reps, seed, limit=SAR_LIMIT_W_PER_KG, alpha=ALPHA, d
         return {"S_var": q, "S_tolerance": tol, "S_cvar": cvar, "S_moment": mom}
 
     point = stats(np.sort(y)[None, :])
-    checks = {"S_var": empirical_var(y), "S_tolerance": tolerance_var(y, alpha, delta),
+    checks = {"S_var": empirical_var(y, alpha), "S_tolerance": tolerance_var(y, alpha, delta),
               "S_cvar": cvar_upper(y, alpha), "S_moment": moment_dro_var(y, alpha)}
     for k, v in checks.items():
-        if not np.isclose(point[k][0], v, rtol=1e-12, atol=0.0):
+        if not np.isclose(point[k][0], v, rtol=1e-12, atol=0.0, equal_nan=True):
             raise RuntimeError(f"bootstrap estimator {k} disagrees with the point estimate")
     rng = np.random.default_rng(seed)
     draws = {k: [] for k in point}
@@ -2043,11 +2135,12 @@ def w1_distance(u, v):
 
 
 def bootstrap_w1(y, reps, seed):
-    """Mean W1 distance between bootstrap resamples and the sample itself."""
+    """Mean and 95th percentile of the W1 distance between bootstrap resamples
+    and the sample itself."""
     rng = np.random.default_rng(seed)
     y = np.asarray(y, dtype=float)
-    return float(np.mean([w1_distance(y[rng.integers(0, len(y), len(y))], y)
-                          for _ in range(reps)]))
+    d = [w1_distance(y[rng.integers(0, len(y), len(y))], y) for _ in range(reps)]
+    return float(np.mean(d)), float(np.quantile(d, 0.95))
 
 
 def variant_comparison(y_main, y_var, nominal_sar, rl_local):
@@ -2122,7 +2215,7 @@ def analyze_case(frequency_hz, case, cfg, cache_dir, model):
     row["wass_S"] = [incident_power_threshold(wasserstein_cvar(y, e), SAR_LIMIT_W_PER_KG)
                      for e in eps_grid]
     # Critical radius for each comparison level R: S0*L/(CVaR+eps/alpha) = R
-    # gives eps = alpha*(S0*L/R - CVaR). No nonnegative crossing exists when the
+    # gives eps = alpha*(S0*L/R - CVaR). No positive crossing exists when the
     # CVaR threshold is already at or below R; NaN marks that case.
     for tier, rl in (("wb", row["reference_level_wb"]),
                      ("local", row["reference_level_local"])):
@@ -2133,9 +2226,9 @@ def analyze_case(frequency_hz, case, cfg, cache_dir, model):
     # Sampling precision of each threshold and the W1 distance that sampling
     # alone produces between a resample and the sample.
     row["bootstrap"] = bootstrap_thresholds(y, cfg["bootstrap"], cfg["seed"] + BOOTSTRAP_SEED_OFFSET)
-    row["bootstrap_w1_pct"] = 100.0 * bootstrap_w1(y, BOOTSTRAP_W1_REPS,
-                                                    cfg["seed"] + BOOTSTRAP_W1_SEED_OFFSET) \
-        / row["nominal_sar"]
+    w1_mean, w1_p95 = bootstrap_w1(y, BOOTSTRAP_W1_REPS, cfg["seed"] + BOOTSTRAP_W1_SEED_OFFSET)
+    row["bootstrap_w1_pct"] = 100.0 * w1_mean / row["nominal_sar"]
+    row["bootstrap_w1_p95_pct"] = 100.0 * w1_p95 / row["nominal_sar"]
     row["_y_sar"] = y
     return row
 
@@ -2552,26 +2645,19 @@ def make_figures(results, studies, extras, outdir):
             for case in CASES:
                 r = row_for(model, f, case)
                 labels.append(f"{r['frequency']}\n{r['geometry']}")
-        for off, key, lab, c in ((-1.5, "S_var", "Empirical/conformal quantile", COLOR["var"]),
-                                 (-0.5, "S_tolerance", "Tolerance (95/95)", COLOR["tol"]),
-                                 (0.5, "S_cvar", "CVaR", COLOR["cvar"]),
-                                 (1.5, "S_moment", "Cantelli moment bound", COLOR["moment"])):
-            vals, lo, hi = [], [], []
-            for f in freqs:
-                for case in CASES:
-                    r = row_for(model, f, case)
-                    vals.append(r[key])
-                    lo.append(r[key] - r["bootstrap"][key]["low"])
-                    hi.append(r["bootstrap"][key]["high"] - r[key])
-            ax.bar(x + off * w, vals, w, color=c, label=lab, linewidth=0)
-            ax.errorbar(x + off * w, vals, yerr=[lo, hi], fmt="none", ecolor="black",
-                        elinewidth=LW, capsize=2.5, capthick=LW)
+        for off, key, lab, c in ((-2.0, "S_var", "Empirical/conformal quantile", COLOR["var"]),
+                                 (-1.0, "S_tolerance", "Tolerance (95/95)", COLOR["tol"]),
+                                 (0.0, "S_cvar", "CVaR", COLOR["cvar"]),
+                                 (1.0, "S_moment", "Cantelli moment bound", COLOR["moment"])):
+            vals = [row_for(model, f, case)[key] for f in freqs for case in CASES]
+            ax.plot(x + off * w, vals, ls="none", marker="o", ms=4.0, mfc=c, mec="black", mew=0.4,
+                    label=lab, zorder=3)
         for xi, f in zip(x, [f for f in freqs for _ in CASES]):
             ax.hlines(local_reference_level_w_per_m2(f), xi - 2.3 * w, xi + 2.3 * w,
                       colors=COLOR["local"], linestyles=(0, (4, 2)), lw=LW)
             ax.hlines(reference_level_w_per_m2(f), xi - 2.3 * w, xi + 2.3 * w,
                       colors=COLOR["wb"], linestyles=(0, (1, 1.5)), lw=LW)
-        ax.plot(x, [row_for(model, f, c)["S_nominal"] for f in freqs for c in CASES], ls="none",
+        ax.plot(x + 2.0 * w, [row_for(model, f, c)["S_nominal"] for f in freqs for c in CASES], ls="none",
                 marker="D", ms=4.5, color="black", label="Nominal properties")
         ax.set_yscale("log")
         ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
@@ -2856,7 +2942,8 @@ def write_results(results, checks, studies, extras, cfg, outdir):
                   "var_q95", "conformal_q95", "tolerance_q95", "cvar95", "moment_q95",
                   "S_nominal", "S_var", "S_conformal", "S_tolerance", "S_cvar", "S_moment",
                   "reference_level_local", "reference_level_wb",
-                  "critical_eps_local_pct", "critical_eps_wb_pct", "bootstrap_w1_pct"]
+                  "critical_eps_local_pct", "critical_eps_wb_pct", "bootstrap_w1_pct",
+                  "bootstrap_w1_p95_pct"]
         boot = ["S_var", "S_tolerance", "S_cvar", "S_moment"]
         header = fields + [f"{k}_ci95_{e}" for k in boot for e in ("low", "high")]
         _write_csv(os.path.join(d, "thresholds.csv"), header,
@@ -3091,10 +3178,12 @@ def write_article_tables(results, checks, studies, extras, cfg, outdir):
             rows.append([TABLE_MODEL_LABEL[model], f"{r['frequency_hz'] / 1e9:g}", r["geometry"],
                          "none" if not np.isfinite(loc) else _fmt(loc),
                          "none" if not np.isfinite(wb) else _fmt(wb),
-                         _fmt(r["bootstrap_w1_pct"]), _fmt(max(w1s))])
+                         _fmt(r["bootstrap_w1_pct"]), _fmt(r["bootstrap_w1_p95_pct"]),
+                         _fmt(max(w1s))])
     _write_csv(os.path.join(d, "critical_radii.csv"),
                ["Model", "Frequency (GHz)", "Geometry", "Local RL (%)", "Whole-body RL (%)",
-                "Sampling W1 (%)", "Largest variant W1 (%)"], rows, display=True)
+                "Mean sampling W1 (%)", "95th percentile sampling W1 (%)",
+                "Largest variant W1 (%)"], rows, display=True)
     rows = []
     for model, res in results.items():
         for r in res["shifts"][(2.45e9, "sphere")]:
@@ -3117,7 +3206,7 @@ def write_article_tables(results, checks, studies, extras, cfg, outdir):
                          str(sum(1 for v in vals if v["cvar_side_changes"]))])
     _write_csv(os.path.join(d, "input_variants.csv"),
                ["Model", "Variant", "W1 (% nominal)", "Quantile change (%)", "CVaR change (%)",
-                "Cantelli change (%)", "Conformal exceedance (%)", "Changed comparisons"], rows,
+                "Cantelli change (%)", "Conformal exceedance (%)", "Changed CVaR comparisons"], rows,
                display=True)
     rows = []
     for model, res in results.items():
@@ -3207,6 +3296,15 @@ def write_numbers(results, checks, studies, extras, cfg, outdir):
                     for r in res["rows"]]
             _minmax(num, f"{m}CiHalf{short}", half)
         _minmax(num, m + "BootW1", [r["bootstrap_w1_pct"] for r in res["rows"]])
+        _minmax(num, m + "BootW1P95", [r["bootstrap_w1_p95_pct"] for r in res["rows"]])
+        num[m + "NBootW1P95BeyondCrit"] = str(sum(
+            1 for r in res["rows"] if np.isfinite(r["critical_eps_local_pct"])
+            and r["bootstrap_w1_p95_pct"] >= r["critical_eps_local_pct"]))
+        close = min((r for r in res["rows"] if np.isfinite(r["critical_eps_local_pct"])),
+                    key=lambda r: r["critical_eps_local_pct"] / r["bootstrap_w1_p95_pct"])
+        num[m + "BootW1P95Closest"] = _fmt(close["bootstrap_w1_p95_pct"])
+        num[m + "CritClosest"] = _fmt(close["critical_eps_local_pct"])
+        num[m + "ClosestCase"] = f"{close['frequency_hz'] / 1e9:g} GHz {close['geometry'].lower()}"
         cov = res["coverage"]
         g_means = [cov[key][0].mean() for key in cov]
         c_means = [cov[key][1].mean() for key in cov]
@@ -3308,7 +3406,7 @@ def write_numbers(results, checks, studies, extras, cfg, outdir):
             1 for r in res["rows"] for b in bounds
             for level in (r["reference_level_local"], r["reference_level_wb"])
             if r["bootstrap"][b]["low"] <= level <= r["bootstrap"][b]["high"]))
-        boot = {(r["frequency_hz"], r["case"]): r["bootstrap_w1_pct"] for r in res["rows"]}
+        boot = {(r["frequency_hz"], r["case"]): r["bootstrap_w1_p95_pct"] for r in res["rows"]}
         num[m + "AllVariantNBeyondCritSum"] = str(sum(
             1 for recs in res["variants"].values() for key, v in recs.items()
             if np.isfinite(v["critical_eps_local_pct"])
@@ -3327,6 +3425,19 @@ def write_numbers(results, checks, studies, extras, cfg, outdir):
                   for tr in res["temp_rows"]]
         _minmax(num, m + "TempOverSarVar", [a for a, _ in paired], 2)
         _minmax(num, m + "TempOverSarCvar", [b for _, b in paired], 2)
+    # Held-out exceedance that the rank of an order-statistic threshold implies under
+    # random splits (exchangeable draws without ties): (n + 1 - r) / (n + 1).
+    def _rank_exc(n, r):
+        return _fmt(100.0 * (n + 1 - r) / (n + 1), 2)
+    from scipy.stats import binom as _binom
+    def _tol_rank(n):
+        js = [j for j in range(1, n + 1) if _binom.cdf(j - 1, n, ALPHA) <= DELTA]
+        return n - max(js) + 1
+    num["rankExcConf50"] = _rank_exc(50, int(np.ceil(51 * (1.0 - ALPHA) - 1e-9)))
+    num["rankExcConf25"] = _rank_exc(25, int(np.ceil(26 * (1.0 - ALPHA) - 1e-9)))
+    num["rankExcEmp25"] = _rank_exc(25, int(np.ceil(24 * (1.0 - ALPHA) - 1e-9)) + 1)
+    num["rankExcTol100"] = _rank_exc(100, _tol_rank(100))
+    num["rankExcTol1600"] = _rank_exc(1600, _tol_rank(1600))
     _minmax(num, "TolN100ExcPct", [100.0 * r["exc_tol_mean"] for res in results.values()
                                    for rec in res["calib"].values() for r in rec if r["n_cal"] == 100], 1)
     crit = [r["critical_eps_local_pct"] for res in results.values() for r in res["rows"]
@@ -3414,6 +3525,19 @@ def write_numbers(results, checks, studies, extras, cfg, outdir):
     _minmax(num, "fdtdPeakAbs", [abs(100.0 * (fd[l]["peak_10g_fdtd"] / fd[l]["peak_10g_mie"] - 1.0))
                                  for l in labels])
     _minmax(num, "fdtdLocalRms", [100.0 * fd[l]["local_sar_rel_rms"] for l in labels], 0)
+    if all("interface_error_share" in fd[l] for l in labels):
+        _minmax(num, "fdtdInterfaceShare", [100.0 * fd[l]["interface_error_share"] for l in labels], 0)
+        _minmax(num, "fdtdInterfaceVoxels", [100.0 * fd[l]["interface_voxel_fraction"] for l in labels], 0)
+        _minmax(num, "fdtdInteriorRms", [100.0 * fd[l]["local_sar_rel_rms_interior"] for l in labels])
+        _minmax(num, "fdtdInterfaceRms", [100.0 * fd[l]["local_sar_rel_rms_interface"] for l in labels], 0)
+        _minmax(num, "fdtdPeakCubeDist", [fd[l]["peak_10g_center_distance_mm"] for l in labels], 1)
+        _minmax(num, "fdtdPeakVoxelDist", [fd[l]["peak_voxel_distance_mm"] for l in labels], 1)
+        _minmax(num, "fdtdPeakDtDist", [fd[l]["peak_dT_voxel_distance_mm"] for l in labels], 1)
+        _minmax(num, "fdtdPeakDt", [100.0 * (fd[l]["peak_dT_fdtd_K"] / fd[l]["peak_dT_mie_K"] - 1.0)
+                                    for l in labels])
+        _minmax(num, "fdtdPeakDtAbs", [abs(100.0 * (fd[l]["peak_dT_fdtd_K"] / fd[l]["peak_dT_mie_K"] - 1.0))
+                                       for l in labels])
+        _minmax(num, "fdtdDtRms", [100.0 * fd[l]["dT_rel_rms"] for l in labels])
     if "fdtd_margin" in studies:
         mg = studies["fdtd_margin"]
         num["fdtdMarginChangePct"] = _fmt(mg["rel_change_pct"], 4)
@@ -3580,7 +3704,8 @@ def threshold_report(y, anchor, limit, levels, alpha=ALPHA, delta=DELTA, nominal
               "cantelli": moment_dro_var(y, alpha)}
     rep = {"n": int(len(y)), "alpha": alpha, "delta": delta, "anchor": anchor, "limit": limit,
            "bounds": bounds,
-           "thresholds": {k: (anchor * limit / v if np.isfinite(v) and v > 0 else float("nan"))
+           "thresholds": {k: (0.0 if np.isposinf(v) else
+                              anchor * limit / v if np.isfinite(v) and v > 0 else float("nan"))
                           for k, v in bounds.items()}}
     if nominal is not None:
         rep["thresholds"]["nominal"] = anchor * limit / nominal
@@ -3644,7 +3769,14 @@ def main(argv=None):
                  "cantelli": "S_moment"}
         for k, v in rep["thresholds"].items():
             ci = rep["bootstrap_95"].get(names.get(k, ""), None)
-            extra = f"  (95% bootstrap {ci['low']:.4g} to {ci['high']:.4g})" if ci else ""
+            if np.isnan(v):
+                print(f"  threshold {k:10s} not available (the sample is too small for this bound)")
+                continue
+            if k == "conformal" and np.isposinf(rep["bounds"]["conformal"]):
+                print(f"  threshold {k:10s} 0 (the conformal rank exceeds the sample size)")
+                continue
+            extra = (f"  (95% bootstrap {ci['low']:.4g} to {ci['high']:.4g})"
+                     if ci and np.isfinite(ci["low"]) else "")
             print(f"  threshold {k:10s} {v:.4g}{extra}")
         for level, c in rep["critical_radius"].items():
             if not np.isfinite(c["endpoint_units"]):
