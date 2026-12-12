@@ -1,6 +1,6 @@
 # RF dosimetry threshold reproduction package
 
-Reproduction package for the accompanying article, provided with it as Supplementary Data 1 and publicly available at https://github.com/aalbata/RF_Dosimetry.
+Reproduction package for the article "Radiofrequency Exposure Thresholds from Statistical Upper Bounds under Uncertain Tissue Properties" by Ali Al Bataineh, Fatima AlZaabi and Nouf Alkaabi, Frontiers in Physics, vol. 14, 2026, article 2025807, doi:10.3389/fphy.2026.2025807 ([article page](https://www.frontiersin.org/articles/10.3389/fphy.2026.2025807)). The package is provided with the article as Supplementary Data 1 and is publicly available at https://github.com/aalbata/RF_Dosimetry.
 
 The package converts Monte Carlo samples of a dosimetric endpoint, either the peak 10 g specific absorption rate (SAR) or the peak steady-state temperature rise, into incident power density thresholds from five bounds: the conformal quantile, which equals the empirical quantile at the sample size of the main results; a nonparametric tolerance limit; the conditional value-at-risk (CVaR); a Cantelli moment bound; and a Wasserstein CVaR bound. It reports bootstrap intervals for the thresholds and the critical Wasserstein radius at which a comparison with a reference level can change. It contains the forward models (transmission-line planar slab, multilayer Mie sphere, steady-state and transient Pennes bioheat solutions), two tissue-property uncertainty models with four input-model variants, the empirical tests, the verification checks including an independent finite-difference time-domain (FDTD) solution, and it regenerates every table and figure of the article and the computed values quoted in its text. The same threshold calculation can be applied to endpoint samples computed with any other solver (see "Thresholds for your own samples").
 
@@ -97,7 +97,21 @@ Nominal dielectric spectra use the four-term Cole-Cole parameters of Gabriel, La
 
 ## Citation
 
-If you use this package, please cite the accompanying article: Al Bataineh A, AlZaabi F, Alkaabi N. Radiofrequency Exposure Thresholds from Statistical Upper Bounds under Uncertain Tissue Properties (2026). Citation metadata are given in `CITATION.cff`.
+If you use this package, please cite the article (see `CITATION.cff`).
+
+Al Bataineh A, AlZaabi F and Alkaabi N (2026) Radiofrequency Exposure Thresholds from Statistical Upper Bounds under Uncertain Tissue Properties. *Front. Phys.* 14:2025807. doi: 10.3389/fphy.2026.2025807. [Article page](https://www.frontiersin.org/articles/10.3389/fphy.2026.2025807).
+
+```bibtex
+@article{albataineh2026radiofrequency,
+  author  = {Al Bataineh, Ali and AlZaabi, Fatima and Alkaabi, Nouf},
+  title   = {Radiofrequency Exposure Thresholds from Statistical Upper Bounds under Uncertain Tissue Properties},
+  journal = {Frontiers in Physics},
+  volume  = {14},
+  pages   = {2025807},
+  year    = {2026},
+  doi     = {10.3389/fphy.2026.2025807}
+}
+```
 
 ## License
 

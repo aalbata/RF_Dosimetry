@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use this software, please cite the accompanying article."
+message: "If you use this software, please cite the article below."
 title: "RF_Dosimetry reproduction package"
 abstract: "Python code, endpoint samples and result files for the article Radiofrequency Exposure Thresholds from Statistical Upper Bounds under Uncertain Tissue Properties, and the threshold calculation for endpoint samples supplied by the user."
 type: software
@@ -15,3 +15,20 @@ authors:
     affiliation: "Higher Colleges of Technology, Abu Dhabi, United Arab Emirates"
 repository-code: "https://github.com/aalbata/RF_Dosimetry"
 license: MIT
+preferred-citation:
+  type: article
+  title: "Radiofrequency Exposure Thresholds from Statistical Upper Bounds under Uncertain Tissue Properties"
+  authors:
+    - family-names: "Al Bataineh"
+      given-names: "Ali"
+      orcid: "https://orcid.org/0000-0001-9530-7950"
+    - family-names: "AlZaabi"
+      given-names: "Fatima"
+    - family-names: "Alkaabi"
+      given-names: "Nouf"
+  journal: "Frontiers in Physics"
+  volume: 14
+  start: 2025807
+  year: 2026
+  doi: "10.3389/fphy.2026.2025807"
+  url: "https://www.frontiersin.org/articles/10.3389/fphy.2026.2025807"
